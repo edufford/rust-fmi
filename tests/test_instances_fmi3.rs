@@ -143,3 +143,38 @@ fn test_instance_feedthrough_binary() {
     // compare my_binary to the new value
     assert_eq!(&my_binary[..values_sizes[0]], b"New Binary Value");
 }
+
+/// Test that an FMU can read its own resource files, with the `Resource` FMU
+#[test]
+fn test_instance_resource() {
+    let mut ref_fmus = ReferenceFmus::new().unwrap();
+    let import: Fmi3Import = ref_fmus.get_reference_fmu("Resource").unwrap();
+
+    // FMI 3.0 requires `resourcePath` to end with a file separator, since an
+    // FMU appends its own file names to it directly.
+    let resource_path = import.canonical_resource_path_string();
+    assert!(
+        resource_path.ends_with(std::path::MAIN_SEPARATOR),
+        "resource path {resource_path:?} has no trailing separator"
+    );
+
+    // The FMU reads `resources/y.txt` during initialization and assigns the
+    // first character to `y`, so a wrong path fails the initialization.
+    let mut inst1 = import
+        .instantiate_cs("inst1", true, true, false, false, &[])
+        .unwrap();
+    inst1
+        .enter_initialization_mode(None, 0.0, None)
+        .ok()
+        .unwrap();
+    inst1.exit_initialization_mode().ok().unwrap();
+
+    let y_var = import
+        .model_description()
+        .model_variables
+        .find_by_name("y")
+        .expect("No variable named y");
+    let mut y = [0i32];
+    inst1.get_int32(&[y_var.value_reference()], &mut y).unwrap();
+    assert_eq!(y[0], b'a' as i32, "the character in resources/y.txt");
+}
